@@ -48,6 +48,10 @@ function headerKey(header) {
 
 function normalizeStage(value, fallback='customer') {
   const v = norm(value);
+  const stages=["awaiting_assessment", "awaiting_proposal_submission", "awaiting_customer_approval", "awaiting_pre_approval_letter", "awaiting_materials", "awaiting_installation", "awaiting_final_inspection", "awaiting_payment", "project_is_completed", "inactive"];
+  const key=v.replace(/[^a-z0-9]+/g,'_');
+  if(stages.includes(key))return key;
+  if(!v&&stages.includes(fallback))return fallback;
   if (/lead|prospect/.test(v)) return 'prospect';
   if (/follow.?up|followup/.test(v)) return 'follow_up';
   if (/inactive|archive/.test(v)) return 'inactive';
@@ -94,6 +98,7 @@ function normalizeRow(raw, headers, defaults={}) {
 function lineMatcher(lines=[]) {
   const byKey = new Map();
   for (const line of lines) {
+    if(line.code==='strikecheck_referrals')byKey.set('strikecheck referrals',line.id);
     for (const key of [line.id, line.code, line.name]) if (key) byKey.set(norm(key), line.id);
   }
   return value => byKey.get(norm(value)) || null;

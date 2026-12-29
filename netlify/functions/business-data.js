@@ -110,7 +110,7 @@ async function customersView(supabase, lookups, customerId) {
   const appointmentSelect = 'id,source_system,external_task_id,appointment_number,customer_id,project_id,business_line_id,assigned_worker_id,appointment_type,appointment_notes,customer_name,customer_phone,customer_email,service_address,scheduled_start,scheduled_end,timezone,appointment_status,source_active,auditor_visible,crm_created,source_payload,created_at,updated_at';
   const [projects, invoices, transactions, notes, reminders, appointments, proposals, documents] = await Promise.all([
     fetchAll(supabase, 'projects', '*', q => q.eq('customer_id', customerId).order('end_date', { ascending: true, nullsFirst: false }).order('name')),
-    fetchAll(supabase, 'invoices', '*', q => q.eq('customer_id', customerId).order('invoice_date', { ascending: false })),
+    fetchAll(supabase, 'invoices', '*,items:invoice_items(*)', q => q.eq('customer_id', customerId).neq('status','void').order('invoice_date', { ascending: false })),
     fetchAll(supabase, 'financial_transactions', '*', q => q.eq('customer_id', customerId).is('voided_at', null).order('transaction_date', { ascending: false })),
     fetchAll(supabase, 'customer_notes', '*', q => q.eq('customer_id', customerId).order('created_at', { ascending: false })),
     fetchAll(supabase, 'reminders', '*', q => q.eq('customer_id', customerId).order('due_at', { ascending: true, nullsFirst: false })),

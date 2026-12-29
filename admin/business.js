@@ -41,9 +41,14 @@
     const first = preserveBlank && select.querySelector('option[value=""]') ? select.querySelector('option[value=""]').outerHTML : '';
     select.innerHTML = first + rows.map(row=>option(row.id,labelFn(row),current)).join('');
   }
+  const stages={"awaiting_assessment": "Awaiting Assessment", "awaiting_proposal_submission": "Awaiting Proposal Submission", "awaiting_customer_approval": "Awaiting Customer Approval", "awaiting_pre_approval_letter": "Awaiting Pre Approval Letter", "awaiting_materials": "Awaiting Materials", "awaiting_installation": "Awaiting Installation", "awaiting_final_inspection": "Awaiting Final Inspection", "awaiting_payment": "Awaiting Payment", "project_is_completed": "Project is Completed", "inactive": "Inactive"};
+  function choices(rows,current){
+    const codes=['bge','pepco','ewpros_electrical','strikecheck_referrals'];
+    return rows.filter(r=>codes.includes(r.code)||r.id===current).sort((a,b)=>codes.indexOf(a.code)-codes.indexOf(b.code));
+  }
   function isUtilityBusinessLine(id){
     const line=(state.lookups?.businessLines||[]).find(item=>String(item.id)===String(id));
-    return line?.code==='utility_programs'||String(line?.name||'').toLowerCase()==='utility programs';
+    return ['bge','pepco'].includes(line?.code)||line?.code==='utility_programs'||String(line?.name||'').toLowerCase()==='utility programs';
   }
   function syncUtilityCustomerFields(form){
     if(!form)return;
@@ -59,7 +64,7 @@
   }
   function populateLookups(){
     if(!state.lookups)return;
-    $$('[data-business-options="business-lines"]').forEach(s=>fillSelect(s,state.lookups.businessLines,r=>r.name,true));
+    $$('[data-business-options="business-lines"]').forEach(s=>fillSelect(s,choices(state.lookups.businessLines),r=>r.name,true));
     $$('[data-business-options="categories"]').forEach(s=>fillSelect(s,state.lookups.categories,r=>r.name,true));
     $$('[data-business-options="customers"]').forEach(s=>fillSelect(s,state.lookups.customers,r=>r.display_name,true));
     $$('[data-business-options="projects"]').forEach(s=>fillSelect(s,state.lookups.projects,r=>r.name,true));
@@ -67,14 +72,14 @@
     $$('[data-business-options="vendors"]').forEach(s=>fillSelect(s,state.lookups.vendors,r=>r.name,true));
     $$('[data-business-options="financial-accounts"]').forEach(s=>fillSelect(s,state.lookups.accounts,r=>`${r.name}${r.last4?` ••••${r.last4}`:''}`,true));
     fillSelect($('#bankImportAccount'),state.lookups.accounts,r=>`${r.name}${r.last4?` ••••${r.last4}`:''}`,false);
-    fillSelect($('#bankImportBusinessLine'),state.lookups.businessLines,r=>r.name,true);
-    fillSelect($('#reportBusinessLine'),state.lookups.businessLines,r=>r.name,true);
-    fillSelect($('#crmLineFilter'),state.lookups.businessLines,r=>r.name,true);
+    fillSelect($('#bankImportBusinessLine'),choices(state.lookups.businessLines),r=>r.name,true);
+    fillSelect($('#reportBusinessLine'),choices(state.lookups.businessLines),r=>r.name,true);
+    fillSelect($('#crmLineFilter'),choices(state.lookups.businessLines),r=>r.name,true);
     populateCrmAssignedFilter();
     syncUtilityCustomerFields($('#customerForm'));
     fillSelect($('#timeWorker'),state.lookups.workers,r=>`${r.first_name} ${r.last_name}`,false);
     fillSelect($('#timeProject'),state.lookups.projects,r=>r.name,true);
-    fillSelect($('#timeBusinessLine'),state.lookups.businessLines,r=>r.name,false);
+    fillSelect($('#timeBusinessLine'),choices(state.lookups.businessLines),r=>r.name,false);
   }
   async function loadLookups(force=false){
     if(state.lookups&&!force)return state.lookups;
@@ -82,7 +87,7 @@
   }
   function metric(label,value){return `<div class="metric"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;}
   function status(value){const v=String(value||'').toLowerCase();return `<span class="tag ${esc(v)}">${esc(value||'—')}</span>`;}
-  const crmStageLabel=value=>({prospect:'Prospects',customer:'Customers',follow_up:'Follow-up',inactive:'Inactive'}[value]||value||'—');
+  const crmStageLabel=value=>stages[value]||({prospect:'Prospects',customer:'Customers',follow_up:'Follow-up',inactive:'Inactive'}[value]||value||'—');
   function table(headers,rows,empty='No records yet.'){
     if(!rows.length)return `<div class="empty">${esc(empty)}</div>`;
     return `<table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
@@ -156,8 +161,17 @@
     $$('.customer-row').forEach(row=>row.addEventListener('click',()=>openCustomer(row.dataset.customerId)));
   }
   async function loadCustomers(){state.customers=await get('customers');renderCustomerList();}
-  async function openCustomer(id){
+  let requestNumber=0;
+  async function openCustomer(id,refresh=false){
+    const drawer=$('#crmDetailPanel');
+    const stillHere=()=>drawer.dataset.customer===id&&!drawer.classList.contains('hidden');
+    if(refresh&&!stillHere())return;
+    const ticket=++requestNumber;
     const data=await api(`/.netlify/functions/business-data?view=customers&id=${encodeURIComponent(id)}`); const c=data.customer;
+    if(ticket!==requestNumber||refresh&&!stillHere())return;
+    const tab=refresh?drawer.querySelector('[data-crm-tab].active')?.dataset.crmTab:'overview';
+    const scroll=refresh?drawer.scrollTop:0;
+    drawer.dataset.customer=id;
     const transactions=data.transactions||[], invoices=data.invoices||[], notes=data.notes||[], reminders=data.reminders||[], appointments=data.appointments||[], proposals=data.proposals||[], documents=data.documents||[];
     const revenue=transactions.filter(t=>['income','customer_payment'].includes(t.transaction_type)&&!t.personal).reduce((a,t)=>a+num(t.amount),0);
     const cost=transactions.filter(t=>['expense','vendor_payment'].includes(t.transaction_type)&&!t.personal).reduce((a,t)=>a+num(t.amount),0);
@@ -168,7 +182,7 @@
       return ad.localeCompare(bd)||String(a.name||'').localeCompare(String(b.name||''));
     });
     const lineMap=mapBy(lines);
-    const lineOptions=lines.map(l=>option(l.id,l.name,c.primary_business_line_id)).join('');
+    const lineOptions=choices(lines,c.primary_business_line_id).map(l=>option(l.id,l.name,c.primary_business_line_id)).join('');
     const projectOptions=customerProjects.map(p=>option(p.id,p.name,'')).join('');
     const workerOptions=workers.map(w=>option(w.id,`${w.first_name} ${w.last_name}`,'')).join('');
     const today=new Date().toISOString().slice(0,10);
@@ -176,13 +190,20 @@
     const openReminders=reminders.filter(r=>r.status==='open');
     const appointmentRows=appointments.map(a=>`<tr><td>${fmtDate(a.scheduledDate)}</td><td><strong>${esc(a.appointment_type||a.source_payload?.appointment_type||'Appointment')}</strong><div class="muted-cell">${esc(a.scheduledTime||'Time not set')}${a.endTime?` – ${esc(a.endTime)}`:''}</div></td><td>${esc(a.assignedWorker||'Unassigned')}</td><td>${status(a.crmStatus||a.appointment_status)}</td><td><span class="crm-source-pill">${esc(a.source_system==='crm'?'CRM':'Legacy')}</span></td><td>${a.appointment_status!=='cancelled'&&a.source_active?`<button class="button micro warn" data-cancel-appointment="${a.id}">Cancel</button>`:'—'}</td></tr>`);
     const projectRows=customerProjects.map(p=>`<div class="crm-mini-item"><strong>${esc(p.name)}</strong><div class="muted-cell">${esc(p.businessLine||'')} · ${esc(p.status)}${p.end_date?` · due ${fmtDate(p.end_date)}`:''}${p.project_number?` · ${esc(p.project_number)}`:''}</div></div>`).join('');
-    const invoiceRows=invoices.slice(0,6).map(i=>`<div class="crm-mini-item"><strong>${esc(i.invoice_number)}</strong> <span class="muted-cell">${fmtDate(i.invoice_date)}</span><div class="muted-cell">${money(i.total)} · ${esc(i.status)} · balance ${money(i.balance_due)}</div></div>`).join('');
+    const docButton=(op,row,label)=>`<button type="button" class="button micro ${op.startsWith('delete')?'ghost-warn':'secondary'}" data-doc-op="${op}" data-row="${esc(row.id)}">${label}</button>`;
+    const proposalRows=proposals.map(p=>`<div class="crm-mini-item"><strong>${esc(p.proposal_number)} · ${esc(p.project_title)}</strong><div class="muted-cell">${fmtDate(p.proposal_date)} · ${money(p.total)}</div><div class="doc-tools">${docButton('editP',p,'Edit')}${docButton('pdfP',p,'PDF')}${docButton('createI',p,'+ Invoice')}${docButton('deleteP',p,'Delete')}</div></div>`).join('');
+    const invoiceRows=invoices.map(i=>{
+      const meta=i.legacy_payload||{},locked=num(i.amount_paid)>0||['paid','partial','void'].includes(i.status);
+      return `<div class="crm-mini-item"><strong>${esc(i.invoice_number)} · ${esc(meta.project_title)}</strong>
+        <div class="muted-cell">${fmtDate(i.invoice_date)} · ${money(i.total)} · ${esc(i.status)} · balance ${money(i.balance_due)}</div>
+        ${meta.source==='crm_proposal'?`<small>Proposal ${esc(meta.proposal_number)}</small><div class="doc-tools">${locked?'Payment recorded':docButton('editI',i,'Edit')}${docButton('pdfI',i,'PDF')}${locked?'':docButton('deleteI',i,'Delete')}</div>`:''}</div>`;
+    }).join('');
     const orderedReminders=reminders.slice().sort((a,b)=>{
       if(a.status!==b.status)return a.status==='open'?-1:b.status==='open'?1:0;
       const ad=a.due_at?new Date(a.due_at).getTime():Number.POSITIVE_INFINITY, bd=b.due_at?new Date(b.due_at).getTime():Number.POSITIVE_INFINITY;
       return ad-bd;
     });
-    const reminderRows=orderedReminders.slice(0,16).map(r=>`<div class="crm-task-row ${r.status==='completed'?'task-done':''}"><label class="crm-task-check"><input type="checkbox" data-toggle-reminder="${r.id}" ${r.status==='completed'?'checked':''}><span></span></label><div class="crm-task-content"><strong>${esc(r.title)}</strong><div class="muted-cell">${r.due_at?new Date(r.due_at).toLocaleString():'No due date'}</div><div class="crm-task-assignee"><span>Assigned to</span><select data-task-assignee="${r.id}" aria-label="Assigned to">${option('','Unassigned',r.assigned_worker_id||'')}${workers.map(w=>option(w.id,`${w.first_name} ${w.last_name}`,r.assigned_worker_id||'')).join('')}</select></div></div><button class="button micro ghost-warn" type="button" data-delete-reminder="${r.id}">Delete</button></div>`).join('');
+    const reminderRows=orderedReminders.map(r=>`<div class="crm-task-row ${r.status==='completed'?'task-done':''}"><label class="crm-task-check"><input type="checkbox" data-toggle-reminder="${r.id}" ${r.status==='completed'?'checked':''}><span></span></label><div class="crm-task-content"><strong>${esc(r.title)}</strong><div class="muted-cell">${r.due_at?new Date(r.due_at).toLocaleString():'No due date'}</div><div class="crm-task-assignee"><span>Assigned to</span><select data-task-assignee="${r.id}" aria-label="Assigned to">${option('','Unassigned',r.assigned_worker_id||'')}${workers.map(w=>option(w.id,`${w.first_name} ${w.last_name}`,r.assigned_worker_id||'')).join('')}</select></div><button type="button" class="button secondary micro" data-edit-task="${r.id}">Edit task</button></div><button class="button micro ghost-warn" type="button" data-delete-reminder="${r.id}">Delete</button></div>`).join('');
     const latestComment=notes[0]||null;
     const noteRows=notes.slice(0,8).map(n=>`<div class="crm-mini-item" data-note-item="${n.id}"><div data-note-display="${n.id}">${esc(n.note)}</div><div class="muted-cell">${new Date(n.created_at).toLocaleString()}</div><div class="inline-actions" style="margin-top:6px"><button class="button micro secondary" type="button" data-edit-note="${n.id}">Edit</button><button class="button micro warn" type="button" data-delete-note="${n.id}">Delete</button></div><form class="quick-entry hidden" data-note-edit-form="${n.id}" style="margin-top:8px"><input name="note" value="${esc(n.note)}" required><button class="button micro primary" type="submit">Save</button><button class="button micro secondary" type="button" data-cancel-note-edit="${n.id}">Cancel</button></form></div>`).join('');
     const documentRows=documents.map(d=>`<div class="crm-document-row"><div><strong>${esc(d.title)}</strong><div class="muted-cell">${esc(d.provider||'Other')}${d.notes?` · ${esc(d.notes)}`:''} · ${new Date(d.created_at).toLocaleDateString()}</div></div><div class="inline-actions"><a class="button micro secondary button-link" href="${esc(d.document_url)}" target="_blank" rel="noopener noreferrer">Open</a><button class="button micro warn" type="button" data-delete-document="${d.id}">Remove</button></div></div>`).join('');
@@ -204,7 +225,7 @@
 
       <div class="crm-tab-panel" data-crm-panel="overview">
         <div id="crmEditComposer" class="crm-composer hidden"><div class="crm-composer-title"><h3>Edit customer</h3><button class="crm-icon-button" type="button" data-crm-hide-composer="crmEditComposer">×</button></div><form id="customerEditQuick" class="business-form form-grid">
-          <label>Name / company<input name="display_name" value="${esc(c.display_name||'')}" required></label><label>EWP/MJM Customer<select name="customer_brand" required>${option('EWPros','EWPros',c.customer_brand)}${option('MJMLight','MJMLight',c.customer_brand)}</select></label><label>Stage<select name="customer_type">${option('prospect','Prospects',c.customer_type)}${option('customer','Customers',c.customer_type)}${option('follow_up','Follow-up',c.customer_type)}${option('inactive','Inactive',c.customer_type)}</select></label><label>Primary business line<select name="primary_business_line_id">${lineOptions}</select></label>
+          <label>Name / company<input name="display_name" value="${esc(c.display_name||'')}" required></label><label>EWP/MJM Customer<select name="customer_brand" required>${option('EWPros','EWPros',c.customer_brand)}${option('MJMLight','MJMLight',c.customer_brand)}</select></label><label>Stage<select name="customer_type">${stages[c.customer_type]?'':option(c.customer_type,crmStageLabel(c.customer_type)+' (previous stage)',c.customer_type)}${Object.entries(stages).map(([k,v])=>option(k,v,c.customer_type)).join('')}</select></label><label>Primary business line<select name="primary_business_line_id">${lineOptions}</select></label>
           <label>Company name<input name="company_name" value="${esc(c.company_name||'')}"></label><label>Title<input name="contact_name" value="${esc(c.contact_name||'')}"></label><label>Phone<input name="phone" value="${esc(c.phone||'')}"></label><label>Email<input name="email" type="email" value="${esc(c.email||'')}"></label>
           <div class="utility-customer-fields span-all hidden" data-utility-customer-fields><label>Utility<input name="utility" value="${esc(c.utility||'')}" placeholder="PEPCO, BGE, etc."></label><label>Account #<input name="utility_account_number" value="${esc(c.utility_account_number||'')}"></label><label>Business Type<input name="business_type" value="${esc(c.business_type||'')}" placeholder="Office, retail, warehouse…"></label></div>
           <label class="span-2">Service address<input name="service_address" value="${esc(c.service_address||'')}"></label><label>City<input name="city" value="${esc(c.city||'')}"></label><label>State<input name="state_code" maxlength="2" value="${esc(c.state_code||'')}"></label><label>ZIP<input name="zipcode" value="${esc(c.zipcode||'')}"></label>
@@ -229,6 +250,9 @@
       </div>
 
       <div class="crm-tab-panel hidden" data-crm-panel="documents">
+        <section class="crm-section"><div class="crm-section-head"><h3>Proposals</h3><button class="button secondary micro" type="button" data-new-proposal>+ Proposal</button></div>
+        <div class="crm-section-body crm-mini-list">${proposalRows||'No proposals yet.'}</div></section>
+        <section class="crm-section"><div class="crm-section-head"><h3>Invoices</h3></div><div class="crm-section-body crm-mini-list">${invoiceRows||'Choose + Invoice on a saved proposal.'}</div></section>
         <div class="crm-section crm-documents-section"><div class="crm-section-head"><div><h3>Documents</h3><span class="crm-section-subtitle">Link files stored in Google Drive, Dropbox, OneDrive, or another online storage service.</span></div></div><div class="crm-section-body"><form id="customerDocumentQuick" class="crm-document-add"><input name="title" placeholder="Document name" required><select name="provider"><option>Google Drive</option><option>Dropbox</option><option>OneDrive</option><option>Other</option></select><input name="document_url" type="url" placeholder="https://…" required><input name="notes" placeholder="Optional note"><button class="button primary" type="submit">Add link</button></form><div class="crm-document-list">${documentRows||'<div class="crm-empty-small">No document links yet.</div>'}</div></div></div>
       </div>
 
@@ -251,33 +275,85 @@
       $$('[data-crm-tab]').forEach(b=>b.classList.toggle('active',b.dataset.crmTab===name));
       $$('[data-crm-panel]').forEach(p=>p.classList.toggle('hidden',p.dataset.crmPanel!==name));
     };
+    showTab(tab||'overview');
+    drawer.scrollTop=scroll;
+    const reload=()=>openCustomer(id,true);
     const showComposer=(kind)=>{
       const map={appointment:['appointments','#crmAppointmentComposer'],project:['projects','#crmProjectComposer'],edit:['overview','#crmEditComposer']};
       const target=map[kind]; if(!target)return; showTab(target[0]); $(target[1])?.classList.remove('hidden');
     };
-    $('#crmCloseDetail')?.addEventListener('click',()=>panel.classList.add('hidden'));
+    $('#crmCloseDetail')?.addEventListener('click',()=>{requestNumber++;panel.classList.add('hidden')});
     $$('[data-crm-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.crmTab)));
     $$('[data-crm-open]').forEach(b=>b.addEventListener('click',()=>showComposer(b.dataset.crmOpen)));
     $$('[data-crm-hide-composer]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.crmHideComposer)?.classList.add('hidden')));
     syncUtilityCustomerFields($('#customerEditQuick'));
     $('#customerEditQuick [name="primary_business_line_id"]')?.addEventListener('change',e=>syncUtilityCustomerFields(e.currentTarget.form));
-    $('#customerEditQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'update_customer',id,patch:formData(form)});toast('Customer updated');await loadLookups(true);await loadCustomers();openCustomer(id);});
-    $('#customerAppointmentQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'create_appointment',customer_id:id,...formData(form)});toast('Appointment scheduled');await loadLookups(true);await loadCustomers();await window.EWPROS_ADMIN_REFRESH?.();openCustomer(id);});
-    $('#customerProjectQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'create_project',customer_id:id,service_address:c.service_address||null,...formData(form)});toast('Project created');await loadLookups(true);openCustomer(id);});
-    $('#customerDocumentQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const d=formData(form);await action({action:'add_customer_document',customer_id:id,...d});toast('Document link added');openCustomer(id);});
-    $('#customerNoteQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const d=formData(form);await action({action:'add_customer_note',customer_id:id,note:d.note});toast('Comment added');await loadCustomers();openCustomer(id);});
-    $('#customerReminderQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const d=formData(form);await action({action:'add_reminder',customer_id:id,title:d.title,due_at:d.due_at||null,assigned_worker_id:d.assigned_worker_id||null});toast('Next action task added');await loadCustomers();openCustomer(id);});
-    $$('[data-cancel-appointment]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Cancel this appointment? It will remain in customer history but will no longer be an active Auditor Wizard visit.',{action:'cancel_appointment',id:b.dataset.cancelAppointment},async()=>{await window.EWPROS_ADMIN_REFRESH?.();await openCustomer(id);},{title:'Cancel appointment',confirmLabel:'Cancel appointment'})));
-    $$('[data-toggle-reminder]').forEach(box=>box.addEventListener('change',async()=>{await action({action:'toggle_reminder',id:box.dataset.toggleReminder,completed:box.checked});toast(box.checked?'Task completed':'Task reopened');await loadCustomers();openCustomer(id);}));
-    $$('[data-task-assignee]').forEach(select=>select.addEventListener('change',async()=>{await action({action:'assign_reminder',id:select.dataset.taskAssignee,assigned_worker_id:select.value||null});toast('Task assignment updated');await loadCustomers();openCustomer(id);}));
+    $('#customerEditQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'update_customer',id,patch:formData(form)});toast('Customer updated');await loadLookups(true);await loadCustomers();reload();});
+    $('#customerAppointmentQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'create_appointment',customer_id:id,...formData(form)});toast('Appointment scheduled');await loadLookups(true);await loadCustomers();await window.EWPROS_ADMIN_REFRESH?.();reload();});
+    $('#customerProjectQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;await action({action:'create_project',customer_id:id,service_address:c.service_address||null,...formData(form)});toast('Project created');await loadLookups(true);reload();});
+    $('#customerDocumentQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const d=formData(form);await action({action:'add_customer_document',customer_id:id,...d});toast('Document link added');reload();});
+    $('#customerNoteQuick')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const d=formData(form);await action({action:'add_customer_note',customer_id:id,note:d.note});toast('Comment added');await loadCustomers();reload();});
+    const task=$('#customerReminderQuick');
+    $$('[data-edit-task]').forEach(btn=>btn.onclick=()=>{
+      const r=reminders.find(x=>x.id===btn.dataset.editTask);
+      task.dataset.edit=r.id;
+      task.elements.title.value=r.title;
+      const d=r.due_at?new Date(r.due_at):null;
+      task.elements.due_at.value=d?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+      task.elements.assigned_worker_id.value=r.assigned_worker_id||'';
+      task.querySelector('[type=submit]').textContent='Save task';
+      task.querySelector('[data-cancel-task]').hidden=false;
+      task.elements.title.focus();
+    });
+    task.insertAdjacentHTML('beforeend','<button type="button" class="button secondary" hidden data-cancel-task>Cancel</button>');
+    task.querySelector('[data-cancel-task]').onclick=e=>{
+      task.reset();delete task.dataset.edit;e.target.hidden=true;
+      task.querySelector('[type=submit]').textContent='Add task';
+    };
+    task.onsubmit=async e=>{
+      e.preventDefault();const d=formData(task),edit=task.dataset.edit;
+      const button=task.querySelector('[type=submit]');button.disabled=true;
+      try{
+        await action({...d,action:edit?'update_reminder':'add_reminder',id:edit,customer_id:id,due_at:d.due_at?new Date(d.due_at).toISOString():null});
+        toast(edit?'Task updated':'Next action task added');await loadCustomers();await reload();
+      }catch(err){alert(err.message)}finally{button.disabled=false}
+    };
+    $$('[data-cancel-appointment]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Cancel this appointment? It will remain in customer history but will no longer be an active Auditor Wizard visit.',{action:'cancel_appointment',id:b.dataset.cancelAppointment},async()=>{await window.EWPROS_ADMIN_REFRESH?.();await reload();},{title:'Cancel appointment',confirmLabel:'Cancel appointment'})));
+    $$('[data-toggle-reminder]').forEach(box=>box.addEventListener('change',async()=>{await action({action:'toggle_reminder',id:box.dataset.toggleReminder,completed:box.checked});toast(box.checked?'Task completed':'Task reopened');await loadCustomers();reload();}));
+    $$('[data-task-assignee]').forEach(select=>select.addEventListener('change',async()=>{await action({action:'assign_reminder',id:select.dataset.taskAssignee,assigned_worker_id:select.value||null});toast('Task assignment updated');await loadCustomers();reload();}));
     $$('[data-edit-note]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.editNote;document.querySelector(`[data-note-display="${id}"]`)?.classList.add('hidden');document.querySelector(`[data-note-edit-form="${id}"]`)?.classList.remove('hidden');}));
     $$('[data-cancel-note-edit]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.cancelNoteEdit;document.querySelector(`[data-note-display="${id}"]`)?.classList.remove('hidden');document.querySelector(`[data-note-edit-form="${id}"]`)?.classList.add('hidden');}));
-    $$('[data-note-edit-form]').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();const d=formData(form);await action({action:'update_customer_note',id:form.dataset.noteEditForm,note:d.note});toast('Comment updated');await loadCustomers();openCustomer(id);}));
-    $$('[data-delete-note]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Delete this customer comment?',{action:'delete_customer_note',id:b.dataset.deleteNote},async()=>{await loadCustomers();await openCustomer(id);})));
-    $$('[data-delete-reminder]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Delete this reminder?',{action:'delete_reminder',id:b.dataset.deleteReminder},async()=>{await loadCustomers();await openCustomer(id);})));
-    $$('[data-delete-document]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Remove this document link from the customer record? The file itself will remain in its online storage service.',{action:'delete_customer_document',id:b.dataset.deleteDocument},async()=>{await openCustomer(id);},{title:'Remove document link',confirmLabel:'Remove link'})));
-    $('[data-create-proposal]')?.addEventListener('click',()=>window.EWPROS_DOCUMENTS?.openProposal({customer:c,projects:customerProjects,proposals,onSaved:async()=>{await loadCustomers();await openCustomer(id);}}));
-    $('[data-create-invoice]')?.addEventListener('click',()=>{const latest=proposals[0];if(!latest){alert('Create and save a proposal for this customer first.');return;}window.EWPROS_DOCUMENTS?.openInvoice({customer:c,proposal:latest,onSaved:async()=>{await loadCustomers();await openCustomer(id);}});});
+    $$('[data-note-edit-form]').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();const d=formData(form);await action({action:'update_customer_note',id:form.dataset.noteEditForm,note:d.note});toast('Comment updated');await loadCustomers();reload();}));
+    $$('[data-delete-note]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Delete this customer comment?',{action:'delete_customer_note',id:b.dataset.deleteNote},async()=>{await loadCustomers();await reload();})));
+    $$('[data-delete-reminder]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Delete this reminder?',{action:'delete_reminder',id:b.dataset.deleteReminder},async()=>{await loadCustomers();await reload();})));
+    $$('[data-delete-document]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Remove this document link from the customer record? The file itself will remain in its online storage service.',{action:'delete_customer_document',id:b.dataset.deleteDocument},async()=>{await reload();},{title:'Remove document link',confirmLabel:'Remove link'})));
+    const docs=window.EWPROS_DOCUMENTS;
+    const onSaved=async()=>{toast('Saved in Documents');await reload()};
+    const proposalEditor=existing=>docs.openProposal({customer:c,projects:customerProjects,existing,onSaved});
+    $$('[data-create-proposal],[data-new-proposal]').forEach(btn=>btn.onclick=()=>proposalEditor(null));
+    const invoiceEditor=proposal=>docs.openInvoice({customer:c,proposal,onSaved});
+    $('[data-create-invoice]').onclick=()=>{
+      if(proposals.length===1)return invoiceEditor(proposals[0]);
+      showTab('documents');drawer.scrollTop=0;
+      toast(proposals.length?'Choose + Invoice beside the proposal you want.':'Save a proposal first.');
+    };
+    $$('[data-doc-op]').forEach(btn=>btn.onclick=async()=>{
+      const {docOp:op,row}=btn.dataset;
+      const p=proposals.find(x=>x.id===row),i=invoices.find(x=>x.id===row);
+      try{
+        if(op==='editP')return proposalEditor(p);
+        if(op==='createI')return invoiceEditor(p);
+        if(op==='pdfP')return await docs.buildProposalPdf(p,c);
+        if(op==='deleteP'||op==='deleteI'){
+          const isP=op==='deleteP';
+          return confirmedAction(isP?'Delete proposal '+p.proposal_number+' permanently? Existing invoices will remain.':'Delete invoice '+i.invoice_number+' and its items permanently?',{action:isP?'delete_proposal':'delete_crm_invoice',id:row,customer_id:id},reload);
+        }
+        const items=[...(i.items||[])].sort((a,b)=>a.sort_order-b.sort_order);
+        const proposal={...i.legacy_payload,id:i.proposal_id,line_items:items};
+        if(op==='editI')docs.openInvoice({customer:c,proposal,existing:i,onSaved});
+        if(op==='pdfI')await docs.buildInvoicePdf({...i,proposal,items},c,{...proposal,notes:i.notes});
+      }catch(err){alert(err.message)}
+    });
     $('[data-delete-customer]')?.addEventListener('click',()=>confirmedAction('Delete this customer if unused? If it has appointments or business history, EWPros will archive it instead.',{action:'delete_customer',id},async()=>{panel.classList.add('hidden');await loadLookups(true);await loadCustomers();}));
   }
 
@@ -359,7 +435,7 @@
     $('#bankAccountList').innerHTML=d.accounts.length?d.accounts.map(a=>`<div class="mini-list-item"><span><strong>${esc(a.name)}</strong><small>${esc(a.institution||'')} ${a.last4?`••••${esc(a.last4)}`:''}</small></span><span class="inline-actions"><span>${esc(a.account_type)}</span><button class="button micro warn" data-delete-account="${a.id}">Delete</button></span></div>`).join(''):'<div class="empty">No accounts yet.</div>';
     $$('[data-delete-account]').forEach(b=>b.addEventListener('click',()=>confirmedAction('Delete this account if unused? Accounts with imports, transactions, or payments will be deactivated instead.',{action:'delete_account',id:b.dataset.deleteAccount},async()=>{await loadLookups(true);await loadBanking();})));
     const filter=$('#bankReviewFilter')?.value||'pending'; const txs=d.transactions.filter(t=>filter==='all'||t.review_status===filter);
-    $('#bankTransactionTable').innerHTML=table(['Date','Description','Amount','Category','Business line','Customer','Project','Counter account','Rule','Actions'],txs.map(t=>`<tr class="bank-review-row ${esc(t.review_status)}" data-bank-row="${t.id}"><td>${fmtDate(t.transaction_date)}</td><td><strong>${esc(t.description)}</strong><div class="muted-cell">${esc(accounts.get(t.financial_account_id)?.name||'')}</div></td><td class="${num(t.amount)>=0?'money-positive':'money-negative'}">${money(t.amount)}</td><td><select class="inline-select" data-bank-field="category_id"><option value="">Choose…</option>${d.categories.map(r=>option(r.id,r.name,t.category_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="business_line_id"><option value="">Choose…</option>${d.businessLines.map(r=>option(r.id,r.name,t.business_line_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="customer_id"><option value="">—</option>${d.customers.map(r=>option(r.id,r.display_name,t.customer_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="project_id"><option value="">—</option>${d.projects.map(r=>option(r.id,r.name,t.project_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="counter_financial_account_id"><option value="">—</option>${d.accounts.filter(a=>a.id!==t.financial_account_id).map(r=>option(r.id,r.name,'')).join('')}</select></td><td>${t.matched_rule_id?'<span class="tag update">Matched</span>':'—'}</td><td><div class="inline-actions">${t.review_status==='pending'?`<button class="button micro success" data-bank-post="${t.id}">Post</button><button class="button micro warn" data-bank-ignore="${t.id}">Ignore</button>`:`<span class="audit-trail">${esc(t.review_status)}</span>`}<button class="button micro warn" data-delete-bank="${t.id}" data-bank-status="${esc(t.review_status)}">${t.review_status==='posted'?'Void':'Delete'}</button></div></td></tr>`),'No transactions in this filter.');
+    $('#bankTransactionTable').innerHTML=table(['Date','Description','Amount','Category','Business line','Customer','Project','Counter account','Rule','Actions'],txs.map(t=>`<tr class="bank-review-row ${esc(t.review_status)}" data-bank-row="${t.id}"><td>${fmtDate(t.transaction_date)}</td><td><strong>${esc(t.description)}</strong><div class="muted-cell">${esc(accounts.get(t.financial_account_id)?.name||'')}</div></td><td class="${num(t.amount)>=0?'money-positive':'money-negative'}">${money(t.amount)}</td><td><select class="inline-select" data-bank-field="category_id"><option value="">Choose…</option>${d.categories.map(r=>option(r.id,r.name,t.category_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="business_line_id"><option value="">Choose…</option>${choices(d.businessLines,t.business_line_id).map(r=>option(r.id,r.name,t.business_line_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="customer_id"><option value="">—</option>${d.customers.map(r=>option(r.id,r.display_name,t.customer_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="project_id"><option value="">—</option>${d.projects.map(r=>option(r.id,r.name,t.project_id)).join('')}</select></td><td><select class="inline-select" data-bank-field="counter_financial_account_id"><option value="">—</option>${d.accounts.filter(a=>a.id!==t.financial_account_id).map(r=>option(r.id,r.name,'')).join('')}</select></td><td>${t.matched_rule_id?'<span class="tag update">Matched</span>':'—'}</td><td><div class="inline-actions">${t.review_status==='pending'?`<button class="button micro success" data-bank-post="${t.id}">Post</button><button class="button micro warn" data-bank-ignore="${t.id}">Ignore</button>`:`<span class="audit-trail">${esc(t.review_status)}</span>`}<button class="button micro warn" data-delete-bank="${t.id}" data-bank-status="${esc(t.review_status)}">${t.review_status==='posted'?'Void':'Delete'}</button></div></td></tr>`),'No transactions in this filter.');
     $$('[data-bank-post]').forEach(b=>b.addEventListener('click',()=>postBankRow(b.dataset.bankPost,'posted'))); $$('[data-bank-ignore]').forEach(b=>b.addEventListener('click',()=>postBankRow(b.dataset.bankIgnore,'ignored')));
     $$('[data-delete-bank]').forEach(b=>b.addEventListener('click',()=>confirmedAction(b.dataset.bankStatus==='posted'?'Void this posted bank transaction? Its accounting journal will be voided too.':'Delete this imported bank transaction?',{action:'delete_bank_transaction',id:b.dataset.deleteBank},async()=>{await loadBanking();state.dashboard=null;})));
     $('#ruleTable').innerHTML=table(['Priority','Rule','Keywords','Category','Business line','Status','Actions'],d.rules.map(r=>`<tr class="${r.active?'':'rule-disabled'}"><td>${r.priority}</td><td><strong>${esc(r.name)}</strong></td><td>${esc((r.keywords||[]).join(', '))}</td><td>${esc(cat.get(r.category_id)?.name||'—')}</td><td>${esc(lines.get(r.business_line_id)?.name||'—')}</td><td>${r.active?'Enabled':'Disabled'}</td><td><div class="inline-actions"><button class="button micro secondary" data-edit-rule="${r.id}">Edit</button><button class="button micro ${r.active?'warn':'success'}" data-toggle-rule="${r.id}" data-rule-active="${r.active?'0':'1'}">${r.active?'Disable':'Enable'}</button><button class="button micro warn" data-delete-rule="${r.id}">Delete</button></div></td></tr>`));
@@ -399,8 +475,8 @@
   }
 
   async function loadTeam(){
-    state.team=await get('team'); fillSelect($('#timeWorker'),state.team.workers,r=>`${r.first_name} ${r.last_name}`,false);fillSelect($('#timeProject'),state.team.projects,r=>r.name,true);fillSelect($('#timeBusinessLine'),state.team.businessLines,r=>r.name,false);
-    fillSelect($('#workerPaymentWorker'),state.team.workers,r=>`${r.first_name} ${r.last_name}`,false);fillSelect($('#workerPaymentProject'),state.team.projects,r=>r.name,true);fillSelect($('#workerPaymentLine'),state.team.businessLines,r=>r.name,true);fillSelect($('#workerPaymentAccount'),state.team.accounts||[],r=>r.name,true);
+    state.team=await get('team'); fillSelect($('#timeWorker'),state.team.workers,r=>`${r.first_name} ${r.last_name}`,false);fillSelect($('#timeProject'),state.team.projects,r=>r.name,true);fillSelect($('#timeBusinessLine'),choices(state.team.businessLines),r=>r.name,false);
+    fillSelect($('#workerPaymentWorker'),state.team.workers,r=>`${r.first_name} ${r.last_name}`,false);fillSelect($('#workerPaymentProject'),state.team.projects,r=>r.name,true);fillSelect($('#workerPaymentLine'),choices(state.team.businessLines),r=>r.name,true);fillSelect($('#workerPaymentAccount'),state.team.accounts||[],r=>r.name,true);
     const workers=mapBy(state.team.workers), projects=mapBy(state.team.projects), lines=mapBy(state.team.businessLines), accounts=mapBy(state.team.accounts||[]);
     $('#workerTable').innerHTML=table(['Worker','Class','Pay type','Rate','Contact','Actions'],state.team.workers.map(w=>`<tr><td><strong>${esc(w.first_name)} ${esc(w.last_name)}</strong></td><td>${esc(w.worker_type)}</td><td>${esc(w.pay_type)}</td><td>${money(w.pay_rate)}</td><td>${esc(w.email||w.phone||'—')}</td><td><button class="button micro warn" data-delete-worker="${w.id}" data-worker-name="${esc(`${w.first_name} ${w.last_name}`)}">Remove</button></td></tr>`));
     $$('[data-delete-worker]').forEach(b=>b.addEventListener('click',()=>confirmedAction(`Remove ${b.dataset.workerName||'this worker'} from the Team? If this worker has time, mileage, payment, or project history, EWPros will deactivate the profile instead of deleting that history.`,{action:'delete_worker',id:b.dataset.deleteWorker},async()=>{await loadLookups(true);await loadTeam();},{title:'Remove worker',confirmLabel:'Remove worker'})));

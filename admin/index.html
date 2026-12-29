@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111827">
   <title>EWPros Administrator Dashboard</title>
   <link rel="icon" href="../assets/icon.svg">
-  <link rel="stylesheet" href="admin.css?v=3.2.1">
+  <link rel="stylesheet" href="admin.css?v=3.3.0">
 </head>
 <body>
   <div id="loginPanel" class="login-screen">
@@ -29,7 +29,7 @@
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="brand-mark small">A</div>
-        <div><strong>EWPros</strong><span>Administrator · v3.2.1</span></div>
+        <div><strong>EWPros</strong><span>Administrator · v3.3.0</span></div>
       </div>
       <nav>
         <span class="nav-section-label">Business</span>
@@ -109,7 +109,7 @@
 
           <div class="crm-filterbar">
             <div class="crm-search-wrap"><span aria-hidden="true">⌕</span><input id="crmSearch" type="search" placeholder="Search customers…" aria-label="Search customers"></div>
-            <select id="crmStageFilter" aria-label="Filter by stage"><option value="all">All Stages</option><option value="prospect">Prospects</option><option value="customer">Customers</option><option value="follow_up">Follow-up</option><option value="inactive">Inactive</option></select>
+            <select id="crmStageFilter" aria-label="Filter by stage"><option value="all">All Stages</option><option value="awaiting_assessment">Awaiting Assessment</option><option value="awaiting_proposal_submission">Awaiting Proposal Submission</option><option value="awaiting_customer_approval">Awaiting Customer Approval</option><option value="awaiting_pre_approval_letter">Awaiting Pre Approval Letter</option><option value="awaiting_materials">Awaiting Materials</option><option value="awaiting_installation">Awaiting Installation</option><option value="awaiting_final_inspection">Awaiting Final Inspection</option><option value="awaiting_payment">Awaiting Payment</option><option value="project_is_completed">Project is Completed</option><option value="inactive">Inactive</option></select>
             <select id="crmLineFilter" aria-label="Filter by business line"><option value="">All business lines</option></select>
             <select id="crmAssignedFilter" aria-label="Filter by assigned person"><option value="">Assigned To: All</option></select>
             <span id="crmListCount" class="crm-list-count"></span>
@@ -124,7 +124,7 @@
           <div class="crm-modal-card">
             <div class="crm-modal-head"><div><p class="crm-kicker">CRM</p><h3 id="crmCustomerModalTitle">New customer</h3></div><button class="crm-icon-button" type="button" data-crm-close="crmCustomerModal" aria-label="Close">×</button></div>
             <form id="customerForm" class="business-form form-grid">
-              <label>Name / company<input name="display_name" required></label><label>EWP/MJM Customer<select name="customer_brand" required><option value="">Select company…</option><option value="EWPros">EWPros</option><option value="MJMLight">MJMLight</option></select></label><label>Primary business line<select name="primary_business_line_id" data-business-options="business-lines" required></select></label><label>Stage<select name="customer_type"><option value="prospect">Prospects</option><option value="customer" selected>Customers</option><option value="follow_up">Follow-up</option><option value="inactive">Inactive</option></select></label>
+              <label>Name / company<input name="display_name" required></label><label>EWP/MJM Customer<select name="customer_brand" required><option value="">Select company…</option><option value="EWPros">EWPros</option><option value="MJMLight">MJMLight</option></select></label><label>Primary business line<select name="primary_business_line_id" data-business-options="business-lines" required></select></label><label>Stage<select name="customer_type"><option value="awaiting_assessment">Awaiting Assessment</option><option value="awaiting_proposal_submission">Awaiting Proposal Submission</option><option value="awaiting_customer_approval">Awaiting Customer Approval</option><option value="awaiting_pre_approval_letter">Awaiting Pre Approval Letter</option><option value="awaiting_materials">Awaiting Materials</option><option value="awaiting_installation">Awaiting Installation</option><option value="awaiting_final_inspection">Awaiting Final Inspection</option><option value="awaiting_payment">Awaiting Payment</option><option value="project_is_completed">Project is Completed</option><option value="inactive">Inactive</option></select></label>
               <label>Title<input name="contact_name"></label><label>Phone<input name="phone" type="tel"></label><label>Email<input name="email" type="email"></label>
               <div class="utility-customer-fields span-all hidden" data-utility-customer-fields>
                 <label>Utility<input name="utility" placeholder="PEPCO, BGE, etc."></label><label>Account #<input name="utility_account_number"></label><label>Business Type<input name="business_type" placeholder="Office, retail, warehouse…"></label>
@@ -141,7 +141,7 @@
             <p class="crm-modal-copy">Upload a CSV, preview matches, then import. EWPros checks email, phone, then name + service address to reduce duplicates.</p>
             <form id="crmImportForm" class="business-form compact-form">
               <label>Default business line<select name="default_business_line_id" id="crmImportBusinessLine" data-business-options="business-lines" required></select></label>
-              <label>Default stage<select name="default_customer_type"><option value="customer">Customers</option><option value="prospect">Prospects</option><option value="follow_up">Follow-up</option><option value="inactive">Inactive</option></select></label><label>Default EWP/MJM Customer<select name="default_customer_brand" required><option value="">Select company…</option><option value="EWPros">EWPros</option><option value="MJMLight">MJMLight</option></select></label>
+              <label>Default stage<select name="default_customer_type"><option value="awaiting_assessment">Awaiting Assessment</option><option value="awaiting_proposal_submission">Awaiting Proposal Submission</option><option value="awaiting_customer_approval">Awaiting Customer Approval</option><option value="awaiting_pre_approval_letter">Awaiting Pre Approval Letter</option><option value="awaiting_materials">Awaiting Materials</option><option value="awaiting_installation">Awaiting Installation</option><option value="awaiting_final_inspection">Awaiting Final Inspection</option><option value="awaiting_payment">Awaiting Payment</option><option value="project_is_completed">Project is Completed</option><option value="inactive">Inactive</option></select></label><label>Default EWP/MJM Customer<select name="default_customer_brand" required><option value="">Select company…</option><option value="EWPros">EWPros</option><option value="MJMLight">MJMLight</option></select></label>
               <label class="file-field">Customer CSV<input id="crmCustomerFile" type="file" accept=".csv,text/csv" required></label>
               <label class="checkline"><input name="update_existing" type="checkbox"> Update matching customers with nonblank imported values</label>
               <div class="form-actions"><button id="crmPreviewImport" class="button secondary" type="submit">Preview</button><button id="crmConfirmImport" class="button primary" type="button" disabled>Import customers</button></div>
@@ -610,9 +610,9 @@
   <script src="../control-data.js"></script>
   <script src="../pepco-online-data.js"></script>
   <script src="../space-types.js"></script>
-  <script src="admin.js?v=3.2.1"></script>
+  <script src="admin.js?v=3.3.0"></script>
   <script src="../assets/pdf-lib.min.js"></script>
-  <script src="document-generator.js?v=3.2.1"></script>
-  <script src="business.js?v=3.2.1"></script>
+  <script src="document-generator.js?v=3.3.0"></script>
+  <script src="business.js?v=3.3.0"></script>
 </body>
 </html>

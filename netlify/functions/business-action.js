@@ -183,15 +183,27 @@ async function saveProposal(supabase, body) {
     proposal_date:body.proposal_date||new Date().toISOString().slice(0,10), project_title:required(body.project_title,'Project title'),
     scope_of_work:clean(body.scope_of_work), terms_conditions:clean(body.terms_conditions), line_items:items, subtotal:total,total,status:body.status||'draft',updated_at:new Date().toISOString()
   };
-  const {data,error}=await supabase.from('proposals').upsert(payload,{onConflict:'proposal_number'}).select('*').single();
+  const table=supabase.from('proposals');
+  if(body.id)delete payload.status;
+  const write=body.id?table.update(payload).eq('id',body.id).eq('customer_id',customerId):table.insert(payload);
+  const {data,error}=await write.select('*').single();
+  if(error?.code==='23505')throw new Error('Proposal number already exists. Choose another number.');
   if(error)throw error;
   return data;
 }
 
 async function saveInvoiceFromProposal(supabase, body) {
-  const proposalId=required(body.proposal_id,'Proposal');
-  const {data:proposal,error:proposalError}=await supabase.from('proposals').select('*').eq('id',proposalId).single();
-  if(proposalError)throw proposalError;
+  const customerId=required(body.customer_id,'Customer');
+  let proposal;
+  if(body.id){
+    const {data:old,error}=await supabase.from('invoices').select('*').eq('id',body.id).eq('customer_id',customerId).single();
+    if(error)throw error;
+    proposal={...old.legacy_payload,id:old.proposal_id,customer_id:customerId,project_id:old.project_id};
+  }else{
+    const {data,error}=await supabase.from('proposals').select('*').eq('id',required(body.proposal_id,'Proposal')).eq('customer_id',customerId).neq('status','void').single();
+    if(error)throw error;
+    proposal=data;
+  }
   const items=sanitizeLineItems(body.line_items?.length?body.line_items:proposal.line_items);
   if(!items.length)throw new Error('Add at least one invoice line item.');
   const total=docMoney(items.reduce((sum,item)=>sum+item.line_total,0));
@@ -201,11 +213,9 @@ async function saveInvoiceFromProposal(supabase, body) {
   const invoiceNumber=required(body.invoice_number,'Invoice number');
   const invoiceDate=body.invoice_date||new Date().toISOString().slice(0,10);
   const invoicePayload={invoice_number:invoiceNumber,customer_id:proposal.customer_id,project_id:proposal.project_id,business_line_id:businessLineId,proposal_id:proposal.id,invoice_date:invoiceDate,due_date:clean(body.due_date),status:'draft',subtotal:total,incentive_amount:0,total,amount_paid:0,balance_due:total,notes:clean(body.notes),legacy_payload:{source:'crm_proposal',proposal_number:proposal.proposal_number,brand:proposal.brand,project_title:body.project_title||proposal.project_title}};
-  const {data:invoice,error}=await supabase.from('invoices').upsert(invoicePayload,{onConflict:'invoice_number'}).select('*').single();
+  const {data:invoice,error}=await supabase.rpc('ewpros_crm_invoice',{p_id:body.id||null,p_customer:customerId,p_header:invoicePayload,p_items:items,p_delete:false});
+  if(error?.code==='23505')throw new Error('Invoice number already exists. Choose another number.');
   if(error)throw error;
-  await supabase.from('invoice_items').delete().eq('invoice_id',invoice.id);
-  const {error:itemError}=await supabase.from('invoice_items').insert(items.map((item,index)=>({invoice_id:invoice.id,description:item.description,quantity:item.quantity,unit_price:item.unit_price,line_total:item.line_total,sort_order:index})));
-  if(itemError)throw itemError;
   return {...invoice,items,proposal};
 }
 
@@ -580,7 +590,7 @@ async function recordInvoicePayment(supabase, body) {
   if (invoice.business_line_id) {
     const { data: line } = await supabase.from('business_lines').select('code').eq('id', invoice.business_line_id).maybeSingle();
     categoryName = ({
-      strikecheck_inspections: 'Inspection Income', strikecheck_referrals: 'Referral Income', utility_programs: 'Utility Revenue',
+      strikecheck_inspections: 'Inspection Income', strikecheck_referrals: 'Referral Income', bge:'Utility Revenue', pepco:'Utility Revenue', utility_programs: 'Utility Revenue',
       ewpros_electrical: 'Electrical Revenue', ewpros_renovation: 'Renovation Revenue'
     })[line?.code] || 'Other Income';
   }
@@ -633,7 +643,7 @@ async function saveInvoice(supabase, body) {
   let customerId = project?.customer_id || clean(body.customer_id);
   let businessLineId = project?.business_line_id || clean(body.business_line_id);
   if (!businessLineId) {
-    const code = String(invoice.utilityProgram || '').toUpperCase().match(/BGE|PEPCO/) ? 'utility_programs' : 'ewpros_electrical';
+    const code = String(invoice.utilityProgram || '').toLowerCase().match(/bge|pepco/)?.[0] || 'ewpros_electrical';
     businessLineId = (await lookupByCode(supabase, 'business_lines', 'code', code))?.id || null;
   }
   if (!customerId && invoice.invoiceToName) {
@@ -678,6 +688,21 @@ exports.handler = async event => {
     else if (action === 'add_customer_note') { const {data:d,error}=await supabase.from('customer_notes').insert({customer_id:required(body.customer_id,'Customer'),note:required(body.note,'Note'),created_by:'Administrator'}).select('*').single(); if(error)throw error; data=d; }
     else if (action === 'update_customer_note') { const {data:d,error}=await supabase.from('customer_notes').update({note:required(body.note,'Note')}).eq('id',required(body.id,'Note')).select('*').single(); if(error)throw error; data=d; }
     else if (action === 'delete_customer_note') { const {error}=await supabase.from('customer_notes').delete().eq('id',required(body.id,'Note')); if(error)throw error; data={mode:'deleted'}; }
+    else if(action==='update_reminder'){
+      const {data:row,error}=await supabase.from('reminders').update({title:required(body.title,'Task'),due_at:clean(body.due_at),assigned_worker_id:clean(body.assigned_worker_id)}).eq('id',required(body.id,'Task')).eq('customer_id',required(body.customer_id,'Customer')).select('*').single();
+      if(error)throw error;
+      data=row;
+    }
+    else if(action==='delete_crm_invoice'){
+      const {data:result,error}=await supabase.rpc('ewpros_crm_invoice',{p_id:required(body.id,'Invoice'),p_customer:required(body.customer_id,'Customer'),p_header:null,p_items:null,p_delete:true});
+      if(error)throw error;
+      data=result;
+    }
+    else if(action==='delete_proposal'){
+      const {error}=await supabase.from('proposals').delete().eq('id',required(body.id,'Proposal')).eq('customer_id',required(body.customer_id,'Customer')).select('id').single();
+      if(error)throw error;
+      data={mode:'deleted'};
+    }
     else if (action === 'add_reminder') { const {data:d,error}=await supabase.from('reminders').insert({customer_id:clean(body.customer_id),project_id:clean(body.project_id),title:required(body.title,'Reminder title'),details:clean(body.details),due_at:clean(body.due_at),assigned_worker_id:clean(body.assigned_worker_id)}).select('*').single(); if(error)throw error; data=d; }
     else if (action === 'assign_reminder') { const {data:d,error}=await supabase.from('reminders').update({assigned_worker_id:clean(body.assigned_worker_id)}).eq('id',required(body.id,'Reminder')).select('*').single(); if(error)throw error; data=d; }
     else if (action === 'complete_reminder') { const {data:d,error}=await supabase.from('reminders').update({status:'completed',completed_at:new Date().toISOString()}).eq('id',required(body.id,'Reminder')).select('*').single(); if(error)throw error; data=d; }
@@ -739,6 +764,7 @@ exports.handler = async event => {
   } catch (error) {
     console.error('[business-action]', error);
     const message=String(error?.message||'');
+    if (/ewpros_crm_invoice|customers_customer_type_check/i.test(message)) return json(409,{error:'Run EWPROS-V3.3.0.sql in Supabase before saving.',setupRequired:true,setupFile:'EWPROS-V3.3.0.sql'});
     if (/customer_documents|assigned_worker_id|utility_account_number|business_type|customers\.utility/i.test(message)) return json(409,{error:'EWPros v3.2.1 database update is required for CRM utility fields, assigned tasks, and document links.',setupRequired:true,setupFile:'EWPROS-V3.2.1-MIGRATION.sql'});
     if (isMissingBusinessSchema(error)) return json(409,{error:'Business modules require the v3.0 Supabase schema.',setupRequired:true,setupFile:'EWPROS-BUSINESS-SYSTEM-SCHEMA.sql'});
     return json(400,{error:error.message||'Business action failed.'});
