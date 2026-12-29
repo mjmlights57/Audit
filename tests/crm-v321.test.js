@@ -59,7 +59,7 @@ test('v3.2.1 migration is additive and version is cache-busted',()=>{
   assert.match(sql,/customers add column if not exists utility text/);
   assert.match(sql,/reminders add column if not exists assigned_worker_id/);
   assert.match(sql,/enable row level security/);
-  assert.match(html,/Administrator · v3\.2\.1/);
-  assert.match(html,/business\.js\?v=3\.2\.1/);
-  assert.equal(pkg.version,'3.2.1');
+  assert.match(html,/Administrator · v3\.3\.0/);
+  assert.match(html,/business\.js\?v=3\.3\.0/);
+  assert.equal(pkg.version,'3.3.0');
 });

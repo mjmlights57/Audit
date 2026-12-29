@@ -8,7 +8,7 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 test('v3.2 new customer requires EWP/MJM brand and updated stages',()=>{
   const html=read('admin/index.html');
   assert.match(html,/EWP\/MJM Customer<select name="customer_brand" required/);
-  for(const label of ['Prospects','Customers','Follow-up','Inactive']) assert.match(html,new RegExp(`>${label}<`));
+  for(const label of ['Awaiting Assessment','Awaiting Proposal Submission','Awaiting Customer Approval','Awaiting Pre Approval Letter','Awaiting Materials','Awaiting Installation','Awaiting Final Inspection','Awaiting Payment','Project is Completed','Inactive']) assert.match(html,new RegExp(`>${label}<`));
   assert.match(html,/Customer Notes &amp; Requirements<textarea name="notes"/);
 });
 
